@@ -82,6 +82,35 @@
   .ok-box{background:#EAFBF2;border:1px solid #AEE4C8;border-radius:var(--radius-sm);padding:12px 14px;font-size:13px;color:#1A6B45;margin-top:10px;}
   .ok-box div + div{margin-top:5px;}
 
+  /* ---- Dashboard resumen ---- */
+  .dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:4px 0 20px 0;}
+  .kpi-tile{background:linear-gradient(155deg,var(--white),var(--paper) 150%);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;box-shadow:var(--shadow-sm);transition:transform .15s ease, box-shadow .15s ease;}
+  .kpi-tile:hover{transform:translateY(-2px);box-shadow:var(--shadow-md);}
+  .kpi-tile .kpi-label{font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);}
+  .kpi-tile .kpi-value{font-family:'Newsreader',serif;font-size:32px;font-weight:600;color:var(--ink);margin-top:4px;line-height:1.05;}
+  .kpi-tile .kpi-value span{font-size:16px;color:var(--amber-deep);font-family:'IBM Plex Mono',monospace;font-weight:600;margin-left:3px;}
+  .kpi-tile .kpi-sub{font-size:11.5px;color:var(--ink-soft);margin-top:5px;}
+  .kpi-tile.accent{background:linear-gradient(155deg,var(--amber-deep),var(--amber) 150%);border-color:var(--amber-deep);}
+  .kpi-tile.accent .kpi-label,.kpi-tile.accent .kpi-sub{color:rgba(255,255,255,.78);}
+  .kpi-tile.accent .kpi-value{color:var(--white);}
+  .kpi-tile.accent .kpi-value span{color:rgba(255,255,255,.85);}
+
+  .dash-panels{display:grid;grid-template-columns:1.3fr 1fr;gap:16px;margin-bottom:22px;}
+  @media (max-width:760px){.dash-panels{grid-template-columns:1fr;}}
+  .dash-panel{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;box-shadow:var(--shadow-sm);}
+  .dash-panel h4{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--amber-deep);font-weight:700;margin:0 0 12px 0;}
+  .hbar-row{display:flex;align-items:center;gap:10px;margin-bottom:9px;}
+  .hbar-row:last-child{margin-bottom:0;}
+  .hbar-name{width:132px;flex-shrink:0;font-size:12px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .hbar-track{flex:1;height:9px;border-radius:5px;background:var(--paper-alt);overflow:hidden;}
+  .hbar-fill{height:100%;border-radius:5px;background:var(--grad);}
+  .hbar-val{width:28px;flex-shrink:0;text-align:right;font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--ink-soft);}
+
+  .split-bar{display:flex;height:26px;border-radius:7px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line);}
+  .split-seg{display:flex;align-items:center;justify-content:center;font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;color:#fff;white-space:nowrap;}
+  .split-legend{display:flex;gap:16px;margin-top:10px;font-size:12px;color:var(--ink-soft);}
+  .split-legend .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;}
+
   .downloads{display:none;}
   .downloads.show{display:block;}
   .dl-list{list-style:none;padding:0;margin:0;}
@@ -157,7 +186,7 @@
       <div class="stepnav-item" data-target="step1Mes"><span class="dot">1</span>Mes</div>
       <div class="stepnav-item" data-target="step2Datos"><span class="dot">2</span>Datos</div>
       <div class="stepnav-item" data-target="step3Fotos"><span class="dot">3</span>Fotos</div>
-      <div class="stepnav-item" data-target="summaryStep"><span class="dot">4</span>Resumen</div>
+      <div class="stepnav-item" data-target="summaryStep"><span class="dot">4</span>Dashboard</div>
       <div class="stepnav-item" data-target="glassdoorStep"><span class="dot">5</span>Glassdoor</div>
       <div class="stepnav-item" data-target="previewStep"><span class="dot">6</span>Vista previa</div>
       <div class="stepnav-item" data-target="emailStep"><span class="dot">7</span>Correo</div>
@@ -197,7 +226,8 @@
   </div>
 
   <div class="step summary" id="summaryStep">
-    <div class="step-head"><div class="step-num">4</div><h2>Resumen</h2></div>
+    <div class="step-head"><div class="step-num">4</div><h2>Dashboard del mes</h2></div>
+    <p class="help" style="margin-top:-6px;">Las cifras clave de un vistazo, antes de descargar nada.</p>
     <div id="summaryContent"></div>
   </div>
 
@@ -2239,6 +2269,80 @@ document.getElementById('procesarBtn').addEventListener('click', () => {
   toast('Datos procesados. Ya puedes ver la vista previa y descargar.');
 });
 
+function buildDashboardHTML(computed) {
+  const totalSesiones = CANONICAL_CATEGORIES.reduce((s, cat) => s + (computed.byCategory[cat]?.sesiones.length || 0), 0);
+  const catsActivas = CANONICAL_CATEGORIES.filter(cat => (computed.byCategory[cat]?.cantidad || 0) > 0).length;
+
+  let html = `<div class="dash-grid">
+    <div class="kpi-tile accent">
+      <div class="kpi-label">Impactos únicos</div>
+      <div class="kpi-value">${computed.distinctAllCount}</div>
+      <div class="kpi-sub">personas distintas impactadas este mes</div>
+    </div>
+    <div class="kpi-tile">
+      <div class="kpi-label">Actividades agrupadas</div>
+      <div class="kpi-value">${totalSesiones}</div>
+      <div class="kpi-sub">sesiones únicas (fecha + hora + actividad)</div>
+    </div>
+    <div class="kpi-tile">
+      <div class="kpi-label">Categorías activas</div>
+      <div class="kpi-value">${catsActivas}<span>/ ${CANONICAL_CATEGORIES.length}</span></div>
+      <div class="kpi-sub">con al menos una actividad registrada</div>
+    </div>
+    <div class="kpi-tile">
+      <div class="kpi-label">Duplicados filtrados</div>
+      <div class="kpi-value">${computed.duplicateCount}</div>
+      <div class="kpi-sub">filas repetidas que no se cuentan dos veces</div>
+    </div>
+  </div>`;
+
+  // Panel 1: distribución por categoría (impactos únicos, de mayor a menor)
+  const catRows = CANONICAL_CATEGORIES
+    .map(cat => ({ cat, d: computed.byCategory[cat] }))
+    .filter(x => x.d && x.d.cantidad > 0)
+    .sort((a, b) => b.d.impactosUnicos - a.d.impactosUnicos);
+  const maxCat = Math.max(1, ...catRows.map(x => x.d.impactosUnicos));
+  const catBarsHtml = catRows.length
+    ? catRows.map(x => `<div class="hbar-row">
+        <div class="hbar-name">${x.cat}</div>
+        <div class="hbar-track"><div class="hbar-fill" style="width:${Math.round((x.d.impactosUnicos / maxCat) * 100)}%"></div></div>
+        <div class="hbar-val">${x.d.impactosUnicos}</div>
+      </div>`).join('')
+    : `<p class="help" style="margin:0;">Sin actividades registradas todavía.</p>`;
+
+  // Panel 2: split de modalidad (presencial vs virtual vs otra), sobre impactos únicos
+  const modCounts = { presencial: 0, virtual: 0, otra: 0 };
+  for (const r of computed.uniqueRows) {
+    const m = String(r.modalidad || '').toLowerCase();
+    if (m.includes('presencial')) modCounts.presencial++;
+    else if (m.includes('virtual')) modCounts.virtual++;
+    else modCounts.otra++;
+  }
+  const modTotal = Math.max(1, modCounts.presencial + modCounts.virtual + modCounts.otra);
+  const pPct = Math.round((modCounts.presencial / modTotal) * 100);
+  const vPct = Math.round((modCounts.virtual / modTotal) * 100);
+  const oPct = Math.max(0, 100 - pPct - vPct);
+  const segs = [
+    { pct: pPct, label: 'Presencial', color: 'var(--amber-deep)' },
+    { pct: vPct, label: 'Virtual', color: 'var(--teal)' },
+    { pct: oPct, label: 'Otra', color: 'var(--accent2)' },
+  ].filter(s => s.pct > 0);
+
+  html += `<div class="dash-panels">
+    <div class="dash-panel">
+      <h4>Impactos únicos por categoría</h4>
+      ${catBarsHtml}
+    </div>
+    <div class="dash-panel">
+      <h4>Modalidad (sobre registros únicos)</h4>
+      <div class="split-bar">${segs.map(s => `<div class="split-seg" style="width:${s.pct}%;background:${s.color};">${s.pct >= 12 ? s.pct + '%' : ''}</div>`).join('')}</div>
+      <div class="split-legend">${segs.map(s => `<span><span class="dot" style="background:${s.color};"></span>${s.label} ${s.pct}%</span>`).join('')}</div>
+    </div>
+  </div>`;
+
+  return html;
+}
+
 function processAndRender() {
   const rows = lastCampanaFilter === 'Todas' ? lastRawRows : lastRawRows.filter(r => r.campana === lastCampanaFilter);
   const computed = computeAll(rows);
@@ -2252,6 +2356,7 @@ function processAndRender() {
   const summaryStep = document.getElementById('summaryStep');
   const summaryContent = document.getElementById('summaryContent');
   let html = '';
+  html += buildDashboardHTML(computed);
 
   const allCampanas = [...new Set(lastRawRows.map(r => r.campana))];
   if (allCampanas.length > 1) {
