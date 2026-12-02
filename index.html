@@ -776,12 +776,6 @@ async function generatePptxFromRealTemplate(computed, mesLabel, suggestedCalenda
   s2 = fillCalendarTableReal(s2, weeksActual);
   zip.file('ppt/slides/slide2.xml', s2);
 
-  // Slide nueva "Indicador del Mes": se clona la de Impactos (antes de llenarla) y se cambia la tabla.
-  const indNum = await cloneSlideAfter(zip, 3);
-  let sInd = await zip.file(`ppt/slides/slide${indNum}.xml`).async('string');
-  sInd = fillIndicadorSlideReal(sInd, mesLabel, computed.distinctAllCount, typeof getHcGeneral === 'function' ? getHcGeneral() : 0);
-  zip.file(`ppt/slides/slide${indNum}.xml`, sInd);
-
   let s3 = await zip.file('ppt/slides/slide3.xml').async('string');
   s3 = fillImpactsTableReal(s3, computed.activitySummary, { cantidad: computed.uniqueRows.length, unicos: computed.distinctAllCount });
   zip.file('ppt/slides/slide3.xml', s3);
@@ -1789,6 +1783,53 @@ function xlsxFinishDataSheet(ws, headerRowNum, ncols, firstDataRow, lastDataRow,
 // (únicos de todas las categorías + Transversal con duplicados), sin las
 // hojas internas de indicadores/calendario — para mandar o archivar aparte,
 // igual al archivo de referencia que Gabby ya maneja.
+function addIndicadoresSheet(wb, computed, mesLabel) {
+  const INK_ = XLSX_COLORS.INK || 'FF241B3A';
+  const ws = wb.addWorksheet('Indicadores');
+  ws.getCell('A1').value = 'Indicador del mes';
+  ws.getCell('A1').font = { name: 'Calibri', bold: true, size: 14, color: { argb: INK_ } };
+  ws.getCell('A2').value = 'Escribe el HC General en la celda azul (B5). Meta 50% e Indicador se calculan solos. Agrega abajo los meses siguientes para llevar el histórico.';
+  ws.getCell('A2').font = { name: 'Calibri', italic: true, size: 9, color: { argb: 'FF565D74' } };
+  ws.mergeCells('A2:E2');
+  ws.getCell('A2').alignment = { wrapText: true, vertical: 'top' };
+  ws.getRow(2).height = 40;
+  const h = ['MES', 'HC GENERAL', 'META 50%', 'IMPACTOS ÚNICOS', 'INDICADOR'];
+  const hdr = ws.getRow(4);
+  h.forEach((t, i) => { hdr.getCell(i + 1).value = t; });
+  xlsxStyleHeader(ws, 4, h.length);
+  const hcVal = getHcGeneral();
+  for (let r = 5; r <= 16; r++) {
+    ws.getCell(`C${r}`).value = { formula: `IF(B${r}="","",ROUND(B${r}*0.5,0))` };
+    ws.getCell(`E${r}`).value = { formula: `IF(OR(B${r}="",B${r}=0,D${r}=""),"",D${r}/B${r})` };
+    ws.getCell(`E${r}`).numFmt = '0%';
+    for (let c = 1; c <= 5; c++) {
+      const cell = ws.getCell(r, c);
+      cell.border = { top: XLSX_THIN, left: XLSX_THIN, right: XLSX_THIN, bottom: XLSX_THIN };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      cell.font = { name: 'Calibri', size: 11 };
+    }
+  }
+  ws.getCell('A5').value = mesLabel;
+  ws.getCell('B5').value = hcVal || null;
+  ws.getCell('D5').value = computed.distinctAllCount;
+  ws.getCell('B5').font = { name: 'Calibri', size: 11, color: { argb: 'FF0000FF' } };
+  ws.getCell('B5').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF1FF' } };
+  ws.getCell('D5').font = { name: 'Calibri', size: 11, bold: true };
+  ws.getCell('E5').font = { name: 'Calibri', size: 11, bold: true };
+  ws.addConditionalFormatting({
+    ref: 'E5:E16',
+    rules: [{
+      type: 'colorScale',
+      cfvo: [{ type: 'num', value: 0.3 }, { type: 'num', value: 0.5 }, { type: 'num', value: 0.7 }],
+      color: [{ argb: 'FFF8696B' }, { argb: 'FFFFEB84' }, { argb: 'FF63BE7B' }],
+    }],
+  });
+  ws.columns.forEach((col, i) => { col.width = [18, 14, 12, 18, 12][i] || 12; });
+  ws.getRow(4).height = 24;
+  ws.properties.tabColor = { argb: 'FF241B3A' };
+  return ws;
+}
+
 async function generateRegistroWorkbook(computed, mesLabel) {
   await ensureExcelJS();
   const wb = newProWorkbook();
@@ -1816,6 +1857,8 @@ async function generateRegistroWorkbook(computed, mesLabel) {
   ws3.columns.forEach((col, i) => { col.width = [34, 13, 13, 30, 10, 20, 12, 11, 14][i] || 12; });
   xlsxFinishDataSheet(ws3, 1, h3.length, 2, 1 + trans3.length, 'FFD6467E');
   xlsxFormatDateTimeCols(ws3, 2, 1 + trans3.length);
+
+  addIndicadoresSheet(wb, computed, mesLabel);
 
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -1873,36 +1916,7 @@ async function generateExcelWorkbook(computed, mesLabel, suggestedCalendar, next
 
 
   // Hoja 4: Indicadores
-  const ws4 = wb.addWorksheet('Indicadores');
-  ws4.getCell('A1').value = 'Indicadores del mes';
-  ws4.getCell('A1').font = { name: 'Calibri', bold: true, size: 13, color: { argb: INK } };
-  ws4.getCell('A2').value = 'Escribe el HC General de ' + mesLabel + ' en la celda azul. Meta 50% e Indicador se calculan solos. Agrega abajo los meses anteriores para llevar el histórico.';
-  ws4.getCell('A2').font = { name: 'Calibri', italic: true, size: 9, color: { argb: 'FF565D74' } };
-  const h4 = ['MES', 'HC GENERAL', 'META 50%', 'IMPACTOS ÚNICOS', 'INDICADOR'];
-  ws4.addRow([]); ws4.addRow([]);
-  ws4.addRow(h4);
-  styleHeader(ws4, 4, h4.length);
-  const hcVal = getHcGeneral();
-  const dataRow = ws4.addRow([mesLabel, hcVal || null, { formula: 'ROUND(B5*0.5,0)' }, computed.distinctAllCount, { formula: 'IF(B5=0,"",D5/B5)' }]);
-  dataRow.getCell(1).font = { name: 'Calibri', color: { argb: 'FF0000FF' } };
-  dataRow.getCell(2).font = { name: 'Calibri', color: { argb: 'FF0000FF' } };
-  dataRow.getCell(5).numFmt = '0%';
-  for (let i = 0; i < 10; i++) {
-    const r = 6 + i;
-    ws4.getCell(`C${r}`).value = { formula: `IF(B${r}="","",ROUND(B${r}*0.5,0))` };
-    ws4.getCell(`E${r}`).value = { formula: `IF(OR(B${r}="",B${r}=0),"",D${r}/B${r})` };
-    ws4.getCell(`E${r}`).numFmt = '0%';
-  }
-  ws4.addConditionalFormatting({
-    ref: 'E5:E15',
-    rules: [{
-      type: 'colorScale',
-      cfvo: [{ type: 'min' }, { type: 'percentile', value: 50 }, { type: 'max' }],
-      color: [{ argb: RED }, { argb: YELLOW }, { argb: GREEN }],
-    }],
-  });
-  ws4.columns.forEach((col, i) => { col.width = [10, 13, 12, 16, 12][i] || 12; });
-  ws4.properties.tabColor = { argb: 'FF241B3A' };
+  addIndicadoresSheet(wb, computed, mesLabel);
 
   // Hoja 5: Resumen PPT
   const ws5 = wb.addWorksheet('Resumen PPT');
