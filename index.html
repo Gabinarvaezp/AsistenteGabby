@@ -1313,6 +1313,15 @@ function computeAll(rows) {
   });
 
   const uniqueRows = withFlag.filter(r => !r.duplicado);
+  // Una fila por persona (BMS ID): se queda su primera participación del mes.
+  const seenPersona = new Set();
+  const uniquePersonRows = [...uniqueRows].sort(compareFechaHora).filter(r => {
+    const id = dedupKeyField(r.bmsId);
+    if (!id) return true;
+    if (seenPersona.has(id)) return false;
+    seenPersona.add(id);
+    return true;
+  });
   const duplicateCount = withFlag.length - uniqueRows.length;
   const transversalAll = withFlag.filter(r => r.categoria === 'Transversal');
 
@@ -1368,7 +1377,7 @@ function computeAll(rows) {
     .sort((a, b) => b.impactosUnicos - a.impactosUnicos);
 
   return {
-    all: withFlag, uniqueRows, duplicateCount, transversalAll, sessions,
+    all: withFlag, uniqueRows, uniquePersonRows, duplicateCount, transversalAll, sessions,
     byCategory, distinctAllCount: distinctAll.size, unknownCats, activitySummary, campanas,
   };
 }
@@ -1604,6 +1613,35 @@ const XLSX_COLORS = {
 };
 const XLSX_THIN = { style: 'thin', color: { argb: XLSX_COLORS.LINE } };
 
+
+// Fechas y horas como valores reales de Excel (se ordenan bien y se pueden
+// filtrar), mostradas como "martes, 03 de noviembre de 2026" y "8:00:00 a. m.".
+const XLSX_DATE_FMT = '[$-240A]dddd, dd" de "mmmm" de "yyyy;@';
+const XLSX_TIME_FMT = '[$-F400]h:mm:ss\\ AM/PM';
+function xlsxD(fecha) {
+  const f = parseFechaFlexible(fecha);
+  return f ? new Date(Date.UTC(f.year, f.month0, f.day)) : fecha;
+}
+function xlsxT(hora) {
+  const m = parseTimeToMinutes(hora);
+  return m == null ? hora : m / 1440;
+}
+function xlsxId(id) {
+  const s = String(id == null ? '' : id).trim();
+  return /^\d+$/.test(s) ? Number(s) : s;
+}
+function xlsxFormatDateTimeCols(ws, firstRow, lastRow) {
+  for (let r = firstRow; r <= lastRow; r++) {
+    const row = ws.getRow(r);
+    row.getCell(1).numFmt = XLSX_DATE_FMT;
+    row.getCell(1).alignment = { horizontal: 'left' };
+    row.getCell(2).numFmt = XLSX_TIME_FMT;
+    row.getCell(3).numFmt = XLSX_TIME_FMT;
+    row.getCell(2).alignment = { horizontal: 'center' };
+    row.getCell(3).alignment = { horizontal: 'center' };
+  }
+}
+
 function newProWorkbook() {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Asistente Gabby — E&E Teleperformance';
@@ -1656,12 +1694,13 @@ async function generateRegistroWorkbook(computed, mesLabel) {
   const h2 = ['FECHA', 'HORA INICIO', 'HORA FIN', 'NOMBRE ACTIVIDAD', 'CATEGORIA', 'MODALIDAD', 'BMS ID', 'CAMPAÑA'];
   ws2.addRow(h2);
   xlsxStyleHeader(ws2, 1, h2.length);
-  const uniq2 = [...computed.uniqueRows].sort(compareFechaHora);
+  const uniq2 = [...computed.uniquePersonRows].sort(compareFechaHora);
   for (const r of uniq2) {
-    ws2.addRow([r.fecha, r.horaInicio, r.horaFin, r.actividad, r.categoria, r.modalidad, r.bmsId, r.campana]);
+    ws2.addRow([xlsxD(r.fecha), xlsxT(r.horaInicio), xlsxT(r.horaFin), r.actividad, r.categoria, r.modalidad, xlsxId(r.bmsId), r.campana]);
   }
-  ws2.columns.forEach((col, i) => { col.width = [11, 12, 12, 30, 20, 12, 10, 14][i] || 12; });
+  ws2.columns.forEach((col, i) => { col.width = [34, 13, 13, 30, 20, 12, 11, 14][i] || 12; });
   xlsxFinishDataSheet(ws2, 1, h2.length, 2, 1 + uniq2.length, 'FF6D28D9');
+  xlsxFormatDateTimeCols(ws2, 2, 1 + uniq2.length);
 
   const ws3 = wb.addWorksheet('Transversal');
   const h3 = ['FECHA', 'HORA INICIO', 'HORA FIN', 'NOMBRE ACTIVIDAD', 'OTRA', 'CATEGORIA', 'MODALIDAD', 'BMS ID', 'CAMPAÑA'];
@@ -1669,10 +1708,11 @@ async function generateRegistroWorkbook(computed, mesLabel) {
   xlsxStyleHeader(ws3, 1, h3.length);
   const trans3 = [...computed.transversalAll].sort(compareFechaHora);
   for (const r of trans3) {
-    ws3.addRow([r.fecha, r.horaInicio, r.horaFin, r.actividad, '', r.categoria, r.modalidad, r.bmsId, r.campana]);
+    ws3.addRow([xlsxD(r.fecha), xlsxT(r.horaInicio), xlsxT(r.horaFin), r.actividad, '', r.categoria, r.modalidad, xlsxId(r.bmsId), r.campana]);
   }
-  ws3.columns.forEach((col, i) => { col.width = [11, 12, 12, 30, 10, 20, 12, 10, 14][i] || 12; });
+  ws3.columns.forEach((col, i) => { col.width = [34, 13, 13, 30, 10, 20, 12, 11, 14][i] || 12; });
   xlsxFinishDataSheet(ws3, 1, h3.length, 2, 1 + trans3.length, 'FFD6467E');
+  xlsxFormatDateTimeCols(ws3, 2, 1 + trans3.length);
 
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -1694,10 +1734,11 @@ async function generateExcelWorkbook(computed, mesLabel, suggestedCalendar, next
   styleHeader(ws1, 1, rawHeaders.length);
   const all1 = [...computed.all].sort(compareFechaHora);
   for (const r of all1) {
-    ws1.addRow([r.fecha, r.horaInicio, r.horaFin, r.actividad, r.categoria, r.modalidad, r.bmsId, r.campana, r.duplicado ? 'Duplicado' : 'Único']);
+    ws1.addRow([xlsxD(r.fecha), xlsxT(r.horaInicio), xlsxT(r.horaFin), r.actividad, r.categoria, r.modalidad, xlsxId(r.bmsId), r.campana, r.duplicado ? 'Duplicado' : 'Único']);
   }
-  ws1.columns.forEach((col, i) => { col.width = [11, 12, 12, 30, 20, 12, 10, 14, 11][i] || 12; });
+  ws1.columns.forEach((col, i) => { col.width = [34, 13, 13, 30, 20, 12, 11, 14, 11][i] || 12; });
   finishDataSheet(ws1, 1, rawHeaders.length, 2, 1 + all1.length, 'FF8B5CF6');
+  xlsxFormatDateTimeCols(ws1, 2, 1 + all1.length);
 
   // Hoja 2: únicos — todas las categorías juntas, sin duplicados (como en el
   // archivo de referencia de Gabby: "Reg.Uni+Trans sin duplicados")
@@ -1705,12 +1746,13 @@ async function generateExcelWorkbook(computed, mesLabel, suggestedCalendar, next
   const h2 = ['FECHA', 'HORA INICIO', 'HORA FIN', 'NOMBRE ACTIVIDAD', 'CATEGORIA', 'MODALIDAD', 'BMS ID', 'CAMPAÑA'];
   ws2.addRow(h2);
   styleHeader(ws2, 1, h2.length);
-  const uniq2 = [...computed.uniqueRows].sort(compareFechaHora);
+  const uniq2 = [...computed.uniquePersonRows].sort(compareFechaHora);
   for (const r of uniq2) {
-    ws2.addRow([r.fecha, r.horaInicio, r.horaFin, r.actividad, r.categoria, r.modalidad, r.bmsId, r.campana]);
+    ws2.addRow([xlsxD(r.fecha), xlsxT(r.horaInicio), xlsxT(r.horaFin), r.actividad, r.categoria, r.modalidad, xlsxId(r.bmsId), r.campana]);
   }
-  ws2.columns.forEach((col, i) => { col.width = [11, 12, 12, 30, 20, 12, 10, 14][i] || 12; });
+  ws2.columns.forEach((col, i) => { col.width = [34, 13, 13, 30, 20, 12, 11, 14][i] || 12; });
   finishDataSheet(ws2, 1, h2.length, 2, 1 + uniq2.length, 'FF6D28D9');
+  xlsxFormatDateTimeCols(ws2, 2, 1 + uniq2.length);
 
   // Hoja 3: Transversal — todas las filas de esta categoría, CON duplicados
   // (columna OTRA propia de este formato, igual al archivo de referencia)
@@ -1720,10 +1762,11 @@ async function generateExcelWorkbook(computed, mesLabel, suggestedCalendar, next
   styleHeader(ws3, 1, h3.length);
   const trans3 = [...computed.transversalAll].sort(compareFechaHora);
   for (const r of trans3) {
-    ws3.addRow([r.fecha, r.horaInicio, r.horaFin, r.actividad, '', r.categoria, r.modalidad, r.bmsId, r.campana]);
+    ws3.addRow([xlsxD(r.fecha), xlsxT(r.horaInicio), xlsxT(r.horaFin), r.actividad, '', r.categoria, r.modalidad, xlsxId(r.bmsId), r.campana]);
   }
-  ws3.columns.forEach((col, i) => { col.width = [11, 12, 12, 30, 10, 20, 12, 10, 14][i] || 12; });
+  ws3.columns.forEach((col, i) => { col.width = [34, 13, 13, 30, 10, 20, 12, 11, 14][i] || 12; });
   finishDataSheet(ws3, 1, h3.length, 2, 1 + trans3.length, 'FFD6467E');
+  xlsxFormatDateTimeCols(ws3, 2, 1 + trans3.length);
 
 
   // Hoja 4: Indicadores
@@ -2587,7 +2630,7 @@ function buildDownloadList(computed) {
     },
     {
       name: `Registro_de_Participacion_${mesSolo}${campSuffix}.xlsx`,
-      desc: `Excel liviano · solo las 2 hojas de registro (únicos de todas las categorías + Transversal con duplicados), para enviar o archivar aparte de tu Bitácora`,
+      desc: `Excel liviano · solo las 2 hojas de registro (una fila por persona + Transversal con todos los registros), para enviar o archivar aparte de tu Bitácora`,
       make: () => generateRegistroWorkbook(computed, mesLabel),
     },
     {
