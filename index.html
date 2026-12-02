@@ -173,6 +173,50 @@
   .bar-col .bar{width:100%;background:#8051FF;border-radius:2px 2px 0 0;display:flex;align-items:flex-start;justify-content:center;min-height:4px;}
   .bar-col .bar span{font-size:9px;color:var(--ink);margin-top:-16px;font-family:'IBM Plex Mono',monospace;}
   .bar-label{font-size:8px;color:var(--ink-soft);margin-top:6px;text-align:center;line-height:1.2;max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+  /* ---- Acabado sobrio: sin degradados, sin efectos de "app de IA" ---- */
+  :root{
+    --paper:#F6F5F8; --paper-alt:#EFEDF3; --ink:#221C2E; --ink-soft:#6A6577;
+    --line:#E2DFE8; --amber:#5B3A9E; --amber-deep:#4A2D86; --teal:#8F85A8;
+    --accent2:#B8985A; --red:#B5475F; --radius:8px; --radius-sm:6px;
+    --shadow-sm:none; --shadow-md:0 1px 3px rgba(34,28,46,.10); --shadow-lg:0 2px 6px rgba(34,28,46,.14);
+    --grad:#4A2D86;
+  }
+  body{background:var(--paper);}
+  h1{background:none;-webkit-background-clip:initial;background-clip:initial;color:var(--ink);font-size:34px;font-weight:500;}
+  .eyebrow,.credit,.field label,.cat-card .name,.campana-filter-box label,.kpi-tile .kpi-label,
+  .dash-panel h4,.dl-group-header,.preview-tag,table.preview-table th{
+    font-family:'IBM Plex Sans',sans-serif;text-transform:none;letter-spacing:0;font-weight:600;}
+  .eyebrow{font-size:13px;color:var(--amber-deep);}
+  .credit{font-size:12.5px;font-weight:400;color:var(--ink-soft);}
+  .field label,.cat-card .name,.kpi-tile .kpi-label,.dash-panel h4,.dl-group-header,.preview-tag{font-size:12.5px;}
+  .stepnav-shell{background:var(--paper);backdrop-filter:none;-webkit-backdrop-filter:none;}
+  .stepnav-item,.stepnav-item .dot,.step-num{font-family:'IBM Plex Sans',sans-serif;}
+  .stepnav-item{border-radius:6px;}
+  .stepnav-item:hover,.step:hover,.cat-card:hover,.kpi-tile:hover,.dl-list li:hover,.btn:hover{transform:none;}
+  .stepnav-item.active{box-shadow:none;}
+  .step{box-shadow:none;}
+  .step:hover{box-shadow:none;}
+  .step-num{border-radius:6px;}
+  .btn{border-radius:6px;box-shadow:none;}
+  .btn:hover{filter:none;background:#3B2269;box-shadow:none;}
+  .cat-card{background:var(--white);}
+  .cat-card::before{display:none;}
+  .kpi-tile{background:var(--white);}
+  .kpi-tile .kpi-value{font-family:'IBM Plex Sans',sans-serif;font-weight:600;font-size:30px;}
+  .kpi-tile .kpi-value span{font-family:'IBM Plex Sans',sans-serif;}
+  .kpi-tile.accent{background:var(--amber-deep);}
+  .stepnav-item.done .dot{font-size:0;}
+  .stepnav-item.done .dot::after{font-size:11px;}
+  .hbar-fill{border-radius:3px;}
+  .hbar-track{border-radius:3px;}
+  .hbar-val{font-family:'IBM Plex Sans',sans-serif;}
+  .split-bar{border-radius:4px;}
+  .split-seg{font-family:'IBM Plex Sans',sans-serif;}
+  .dl-list button:hover{background:var(--amber-deep);}
+  /* avisos informativos: texto sobrio, sin cajas de colores */
+  .ok-box,.warn-box{background:var(--paper);border:1px solid var(--line);border-left:3px solid var(--amber);color:var(--ink);border-radius:var(--radius-sm);}
+  .warn-box{border-left-color:var(--red);}
 </style>
 </head>
 <body>
@@ -1156,9 +1200,9 @@ function isHoliday(day, mesIdx, anio) {
 }
 // Temas del mes en Colombia, para darle contexto natural al correo
 const MONTH_THEMES = {
-  7: 'mes de las cometas 🪁',
-  8: 'mes del amor y la amistad 💛',
-  11: 'mes de las velitas y la Navidad 🕯️',
+  7: 'mes de las cometas',
+  8: 'mes del amor y la amistad',
+  11: 'mes de las velitas y la Navidad',
 };
 
 // Actividades con tema especial para los meses de celebración en Colombia —
@@ -2025,7 +2069,7 @@ async function generatePptx(computed, mesLabel, suggestedCalendar, nextMesLabel,
     addBadgeEE(s, 0.35, 0.35);
     addLogo(s, 12.6, 0.3);
     s.addShape('roundRect', { x: 11.35, y: 3.35, w: 1.75, h: 0.95, rectRadius: 0.4, fill: { color: PPT_PURPLE }, line: { type: 'none' } });
-    s.addText('📷', { x: 11.55, y: 2.55, w: 1.3, h: 0.7, align: 'center', valign: 'middle', fontSize: 22 });
+    
     s.addText('Foto', { x: 11.35, y: 3.35, w: 1.75, h: 0.95, align: 'center', valign: 'middle', fontFace: 'Arial', fontSize: 19, color: PPT_WHITE, bold: true });
     for (let i = 0; i < 5; i++) {
       const frame = POLAROID_FRAMES[i];
@@ -2294,13 +2338,13 @@ function generateEmailText(computed, mesLabel, nextMesLabel) {
   const pct = (n) => total ? (n / total * 100).toFixed(1).replace('.', ',') : '0';
   const fmt = (n) => n.toLocaleString('es-CO');
 
-  let text = `Buenos días team, espero que estén muy bien! 💕\n`;
+  let text = `Buenos días team, espero que estén muy bien.\n`;
   text += `Quiero compartirles con mucha satisfacción los resultados obtenidos durante el mes de ${mesSolo}, donde logramos una participación muy positiva en nuestras actividades:\n\n`;
   text += `Alcanzamos un total de ${fmt(total)} impactos únicos, reflejando un excelente nivel de participación en las diferentes iniciativas desarrolladas.\n\n`;
   text += `Se destaca especialmente el Enfoque ${top.cat}, que logró ${fmt(top.n)} impactos únicos (${pct(top.n)}%), convirtiéndose en el componente con mayor alcance del mes.\n`;
   text += `Así mismo, se obtuvieron los siguientes resultados por categoría:\n\n`;
   for (const c of rest) {
-    text += `🔹 ${c.cat}: ${fmt(c.n)} impactos únicos (${pct(c.n)}%)\n`;
+    text += `- ${c.cat}: ${fmt(c.n)} impactos únicos (${pct(c.n)}%)\n`;
   }
   text += `\nEstos resultados reflejan el compromiso y la participación activa en nuestras actividades, fortaleciendo el bienestar, el aprendizaje y la integración de los participantes. ¡Seguimos avanzando y generando impacto positivo en cada espacio!\n`;
 
@@ -2665,11 +2709,12 @@ document.getElementById('dlAllBtn').addEventListener('click', async () => {
     for (const s of visibleSections) {
       if (s.target.offsetTop <= scrollPos) current = s;
     }
-    for (const s of sections) {
-      const done = isVisible(s.target) && s !== current;
+    const curIdx = sections.indexOf(current);
+    sections.forEach((s, i) => {
+      const done = isVisible(s.target) && i < curIdx;
       s.el.classList.toggle('active', s === current);
       s.el.classList.toggle('done', done);
-    }
+    });
     const activeItem = sections.find(s => s === current);
     if (activeItem) {
       const el = activeItem.el;
