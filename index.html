@@ -437,6 +437,18 @@ function fillCalendarTableReal(xml, weeks) {
     const actCells = extractPptxCells(actRowTemplate);
     const emptyActTcPr = pptxTcPr(actCells[0]);
 
+    // Altura de filas ajustada: el calendario siempre cabe dentro de la slide, sean 4, 5 o 6 semanas.
+    const SLIDE_H = 6858000, BOTTOM = 200000;
+    const topM = xml.match(/<p:graphicFrame>[\s\S]*?<a:off x="\d+" y="(\d+)"/);
+    const frameTop = topM ? parseInt(topM[1], 10) : 1000000;
+    const hdrH = parseInt((headerRow.match(/<a:tr h="(\d+)"/) || [0, 400000])[1], 10);
+    const dayH = parseInt((dayTrOpen.match(/h="(\d+)"/) || [0, 327000])[1], 10);
+    const actH0 = parseInt((actTrOpen.match(/h="(\d+)"/) || [0, 660000])[1], 10);
+    const perWeek = Math.floor((SLIDE_H - BOTTOM - frameTop - hdrH) / Math.max(weeks.length, 1));
+    const actH = Math.max(230000, Math.min(actH0, perWeek - dayH));
+    const dayTrOpenFit = dayTrOpen.replace(/h="\d+"/, `h="${dayH}"`);
+    const actTrOpenFit = actTrOpen.replace(/h="\d+"/, `h="${actH}"`);
+
     let body = prefix + headerRow;
     for (const week of weeks) {
       let dayRowCells = '', actRowCells = '';
@@ -449,8 +461,8 @@ function fillCalendarTableReal(xml, weeks) {
         }
         actRowCells += buildCalActivityCell(cell, emptyActTcPr, fontSz, lnSpcPct);
       }
-      body += dayTrOpen + dayRowCells + '</a:tr>';
-      body += actTrOpen + actRowCells + '</a:tr>';
+      body += dayTrOpenFit + dayRowCells + '</a:tr>';
+      body += actTrOpenFit + actRowCells + '</a:tr>';
     }
     return body;
   });
@@ -520,6 +532,10 @@ function fillImpactsTableReal(xml, items, totals) {
 
 /* ---- Portada: mes y campaña ---- */
 function fillPortadaReal(xml, mesNombre, campanas) {
+  if (mesNombre.length >= 8) {
+    // meses largos (noviembre, diciembre, septiembre): letra algo más chica para no tocar la etiqueta de campaña
+    xml = xml.replace(/(<a:rPr[^>]*?)sz="8000"([^>]*>(?:(?!<\/a:rPr>)[\s\S])*<\/a:rPr><a:t>MES<\/a:t>)/, '$1sz="6600"$2');
+  }
   xml = xml.replace('<a:t>MES</a:t>', `<a:t>${pptxEsc(mesNombre.toUpperCase())}</a:t>`);
   xml = xml.replace('<a:t>Campaña</a:t>', `<a:t>${pptxEsc(campanas.join(', '))}</a:t>`);
   return xml;
@@ -723,6 +739,8 @@ async function generatePptxFromRealTemplate(computed, mesLabel, suggestedCalenda
 
   let s2 = await zip.file('ppt/slides/slide2.xml').async('string');
   const weeksActual = buildMonthGrid(computed.sessions, mesIdx, anio);
+  s2 = s2.replace(/<a:off x="5684901" y="141173"\/><a:ext cx="951865" cy="635000"\/>([\s\S]*?)<a:pPr marL="12700">/, '<a:off x="3660833" y="141173"/><a:ext cx="5000000" cy="635000"/>$1<a:pPr marL="12700" algn="ctr">');
+  s2 = s2.replace('<a:t>MES</a:t>', `<a:t>${pptxEsc(mesNombreSolo.toUpperCase())}</a:t>`);
   s2 = fillCalendarTableReal(s2, weeksActual);
   zip.file('ppt/slides/slide2.xml', s2);
 
@@ -733,6 +751,7 @@ async function generatePptxFromRealTemplate(computed, mesLabel, suggestedCalenda
   let s4 = await zip.file('ppt/slides/slide4.xml').async('string');
   const categoryChartData = CANONICAL_CATEGORIES
     .map(cat => ({ nombre: cat, total: computed.byCategory[cat].cantidad }))
+    .concat((computed.otherCats || []).map(o => ({ nombre: o.cat, total: o.cantidad })))
     .filter(c => c.total > 0)
     .sort((a, b) => b.total - a.total);
   s4 = fillChartShapesReal(s4, categoryChartData);
@@ -803,7 +822,7 @@ function fillChartShapesReal(xml, allActivities) {
   const n = Math.max(1, shownActivities.length);
   const rowPitch = n > 1 ? availableSpan / (n - 1) : 0;
   const barHeight = Math.max(18000, Math.min(320000, rowPitch * 0.78));
-  const fontSize = n <= 6 ? 1600 : n <= 10 ? 1050 : n <= 15 ? 900 : 800;
+  const fontSize = n <= 6 ? 1200 : n <= 10 ? 1050 : n <= 15 ? 900 : 800;
 
   const colors = ['8051FF', 'FF5B00'];
   let barsXml = '';
@@ -831,8 +850,8 @@ function fillChartShapesReal(xml, allActivities) {
     // una caja de texto individual para el nombre, centrada verticalmente en su fila (sin encimarse con la de al lado)
     const boxHeight = Math.max(Math.round(rowPitch), 1);
     const labelY = Math.round(topY + barHeight / 2 - boxHeight / 2);
-    const labelWidth = 1650000; // hay espacio libre entre el eje y el area del grafico
-    const labelX = 2816351 - labelWidth - 20000;
+    const labelWidth = 1700000; // las etiquetas van a la izquierda de las barras, sin pisarlas
+    const labelX = barX - 70000 - labelWidth;
     labelParasXml += `<p:sp><p:nvSpPr><p:cNvPr id="${5000 + i}" name="label${5000 + i}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${labelX}" y="${labelY}"/><a:ext cx="${labelWidth}" cy="${boxHeight}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" vert="horz" anchor="ctr"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="r" marR="5080"><a:lnSpc><a:spcPct val="100000"/></a:lnSpc></a:pPr><a:r><a:rPr dirty="0" sz="${fontSize}"><a:latin typeface="Calibri"/><a:cs typeface="Calibri"/></a:rPr><a:t>${pptxEsc(displayName)}</a:t></a:r></a:p></p:txBody></p:sp>`;
   }
 
@@ -1315,7 +1334,27 @@ function dedupKeyField(s) {
   // ejemplo) sí se reconozcan como el mismo valor al buscar duplicados
   return String(s || '').trim().replace(/\s+/g, ' ').toUpperCase();
 }
+function actividadKey(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+// Une variantes de una misma actividad (mayúsculas, tildes, espacios): usa la grafía más frecuente.
+function unificarActividades(rows) {
+  const counts = new Map();
+  for (const r of rows) {
+    const k = actividadKey(r.actividad);
+    if (!counts.has(k)) counts.set(k, new Map());
+    const nm = String(r.actividad || '').replace(/\s+/g, ' ').trim();
+    counts.get(k).set(nm, (counts.get(k).get(nm) || 0) + 1);
+  }
+  const canon = new Map();
+  for (const [k, m] of counts) {
+    const best = [...m.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    canon.set(k, best.charAt(0).toUpperCase() + best.slice(1));
+  }
+  return rows.map(r => ({ ...r, actividad: canon.get(actividadKey(r.actividad)) }));
+}
 function computeAll(rows) {
+  rows = unificarActividades(rows);
   const seen = new Map();
   const withFlag = rows.map(r => {
     const key = [r.fecha, r.horaInicio, r.horaFin, r.actividad, r.categoria, r.modalidad, r.bmsId, r.campana]
@@ -2439,6 +2478,7 @@ function generateEmailText(computed, mesLabel, nextMesLabel) {
   const anioInputEl = document.getElementById('anioInput');
   if (mesSelectEl && !mesSelectEl.dataset.userChanged) mesSelectEl.selectedIndex = hoy.getMonth();
   if (anioInputEl && !anioInputEl.value) anioInputEl.value = hoy.getFullYear();
+  [mesSelectEl, anioInputEl].forEach(el => el && el.addEventListener('change', () => { el.dataset.userChanged = '1'; }));
 })();
 
 let lastRawRows = [];
@@ -2462,6 +2502,19 @@ document.getElementById('procesarBtn').addEventListener('click', () => {
     return;
   }
 
+  // El mes y el año salen de las fechas de los datos (el más frecuente), salvo que ya los hayas elegido tú.
+  (function autoMesAnio() {
+    const cnt = new Map();
+    for (const r of rows) {
+      const f = parseFechaFlexible(r.fecha);
+      if (f) { const k = f.year * 100 + f.month0; cnt.set(k, (cnt.get(k) || 0) + 1); }
+    }
+    if (!cnt.size) return;
+    const best = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    const ms = document.getElementById('mesSelect'), ai = document.getElementById('anioInput');
+    if (ms && !ms.dataset.userChanged) ms.selectedIndex = best % 100;
+    if (ai && !ai.dataset.userChanged) ai.value = Math.floor(best / 100);
+  })();
   lastRawRows = rows;
   lastCampanaFilter = 'Todas';
   processAndRender();
