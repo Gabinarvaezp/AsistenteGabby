@@ -1489,16 +1489,43 @@ async function generateCategoryDocx(catName, sessionsForCat, cantidad, impactos,
 async function generateExcelWorkbook(computed, mesLabel, suggestedCalendar, nextMesLabel) {
   await ensureExcelJS();
   const wb = new ExcelJS.Workbook();
-  const INK = 'FF1E2438', AMBER = 'FFC8933E', WHITE = 'FFFFFFFF', PAPER = 'FFF2EFE6', GREEN = 'FFA9D8B8', YELLOW = 'FFFCE38A', RED = 'FFF2A19A';
+  wb.creator = 'Asistente Gabby — E&E Teleperformance';
+  wb.created = new Date();
+  const INK = 'FF241B3A', PURPLE = 'FF6D28D9', PURPLE_SOFT = 'FFF0E9FA', WHITE = 'FFFFFFFF',
+    BAND = 'FFF7F4FC', LINE = 'FFD9CCF0', GREEN = 'FFA9D8B8', YELLOW = 'FFFCE38A', RED = 'FFF2A19A';
+  const THIN = { style: 'thin', color: { argb: LINE } };
 
   function styleHeader(ws, rowNum, ncols) {
     const row = ws.getRow(rowNum);
+    row.height = 22;
     for (let c = 1; c <= ncols; c++) {
       const cell = row.getCell(c);
-      cell.font = { name: 'Calibri', bold: true, color: { argb: WHITE } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: INK } };
+      cell.font = { name: 'Calibri', bold: true, size: 11, color: { argb: WHITE } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PURPLE } };
       cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.border = { top: THIN, left: THIN, right: THIN, bottom: THIN };
     }
+  }
+
+  // Da un look "de tabla" pro: franjas alternas suaves, bordes finos, autofiltro
+  // y encabezado fijo — sin usar ExcelJS addTable (que exige fijar todas las
+  // filas de antemano) para poder seguir llenando los datos fila a fila.
+  function finishDataSheet(ws, headerRowNum, ncols, firstDataRow, lastDataRow, tabColor) {
+    for (let r = firstDataRow; r <= lastDataRow; r++) {
+      const row = ws.getRow(r);
+      const banded = (r - firstDataRow) % 2 === 1;
+      for (let c = 1; c <= ncols; c++) {
+        const cell = row.getCell(c);
+        cell.font = { name: 'Calibri', size: 10.5, color: { argb: INK } };
+        cell.border = { top: THIN, left: THIN, right: THIN, bottom: THIN };
+        if (banded) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BAND } };
+      }
+    }
+    if (lastDataRow >= firstDataRow) {
+      ws.autoFilter = { from: { row: headerRowNum, column: 1 }, to: { row: headerRowNum, column: ncols } };
+    }
+    ws.views = [{ state: 'frozen', ySplit: headerRowNum }];
+    if (tabColor) ws.properties.tabColor = { argb: tabColor };
   }
 
   const rawHeaders = ['FECHA', 'HORA INICIO', 'HORA FIN', 'NOMBRE ACTIVIDAD', 'CATEGORIA', 'MODALIDAD', 'BMS ID', 'CAMPAÑA', 'ESTADO'];
@@ -1507,33 +1534,38 @@ async function generateExcelWorkbook(computed, mesLabel, suggestedCalendar, next
   const ws1 = wb.addWorksheet('Datos Brutos');
   ws1.addRow(rawHeaders);
   styleHeader(ws1, 1, rawHeaders.length);
-  for (const r of [...computed.all].sort(compareFechaHora)) {
+  const all1 = [...computed.all].sort(compareFechaHora);
+  for (const r of all1) {
     ws1.addRow([r.fecha, r.horaInicio, r.horaFin, r.actividad, r.categoria, r.modalidad, r.bmsId, r.campana, r.duplicado ? 'Duplicado' : 'Único']);
   }
-  ws1.columns.forEach((col, i) => { col.width = [11, 12, 12, 28, 20, 12, 10, 10, 11][i] || 12; });
-  ws1.views = [{ state: 'frozen', ySplit: 1 }];
+  ws1.columns.forEach((col, i) => { col.width = [11, 12, 12, 30, 20, 12, 10, 14, 11][i] || 12; });
+  finishDataSheet(ws1, 1, rawHeaders.length, 2, 1 + all1.length, 'FF8B5CF6');
 
-  // Hoja 2: Únicos (todas las categorías juntas, incluye Transversal, sin duplicados)
-  const ws2 = wb.addWorksheet('Únicos');
+  // Hoja 2: únicos — todas las categorías juntas, sin duplicados (como en el
+  // archivo de referencia de Gabby: "Reg.Uni+Trans sin duplicados")
+  const ws2 = wb.addWorksheet('Reg.Uni+Trans sin duplicados');
   const h2 = ['FECHA', 'HORA INICIO', 'HORA FIN', 'NOMBRE ACTIVIDAD', 'CATEGORIA', 'MODALIDAD', 'BMS ID', 'CAMPAÑA'];
   ws2.addRow(h2);
   styleHeader(ws2, 1, h2.length);
-  for (const r of [...computed.uniqueRows].sort(compareFechaHora)) {
+  const uniq2 = [...computed.uniqueRows].sort(compareFechaHora);
+  for (const r of uniq2) {
     ws2.addRow([r.fecha, r.horaInicio, r.horaFin, r.actividad, r.categoria, r.modalidad, r.bmsId, r.campana]);
   }
-  ws2.columns.forEach((col, i) => { col.width = [11, 12, 12, 28, 20, 12, 10, 10][i] || 12; });
-  ws2.views = [{ state: 'frozen', ySplit: 1 }];
+  ws2.columns.forEach((col, i) => { col.width = [11, 12, 12, 30, 20, 12, 10, 14][i] || 12; });
+  finishDataSheet(ws2, 1, h2.length, 2, 1 + uniq2.length, 'FF6D28D9');
 
-  // Hoja 3: Todos los Transversales (con duplicados, y columna OTRA propia de este formato)
-  const ws3 = wb.addWorksheet('Todos los Transversales');
+  // Hoja 3: Transversal — todas las filas de esta categoría, CON duplicados
+  // (columna OTRA propia de este formato, igual al archivo de referencia)
+  const ws3 = wb.addWorksheet('Transversal');
   const h3 = ['FECHA', 'HORA INICIO', 'HORA FIN', 'NOMBRE ACTIVIDAD', 'OTRA', 'CATEGORIA', 'MODALIDAD', 'BMS ID', 'CAMPAÑA'];
   ws3.addRow(h3);
   styleHeader(ws3, 1, h3.length);
-  for (const r of [...computed.transversalAll].sort(compareFechaHora)) {
+  const trans3 = [...computed.transversalAll].sort(compareFechaHora);
+  for (const r of trans3) {
     ws3.addRow([r.fecha, r.horaInicio, r.horaFin, r.actividad, '', r.categoria, r.modalidad, r.bmsId, r.campana]);
   }
-  ws3.columns.forEach((col, i) => { col.width = [11, 12, 12, 28, 10, 20, 12, 10, 10][i] || 12; });
-  ws3.views = [{ state: 'frozen', ySplit: 1 }];
+  ws3.columns.forEach((col, i) => { col.width = [11, 12, 12, 30, 10, 20, 12, 10, 14][i] || 12; });
+  finishDataSheet(ws3, 1, h3.length, 2, 1 + trans3.length, 'FFD6467E');
 
 
   // Hoja 4: Indicadores
@@ -1565,6 +1597,7 @@ async function generateExcelWorkbook(computed, mesLabel, suggestedCalendar, next
     }],
   });
   ws4.columns.forEach((col, i) => { col.width = [10, 13, 12, 16, 12][i] || 12; });
+  ws4.properties.tabColor = { argb: 'FF241B3A' };
 
   // Hoja 5: Resumen PPT
   const ws5 = wb.addWorksheet('Resumen PPT');
@@ -1580,19 +1613,24 @@ async function generateExcelWorkbook(computed, mesLabel, suggestedCalendar, next
     totalGeneral += item.total;
   }
   const totalRow = ws5.addRow(['Total', totalGeneral]);
-  totalRow.font = { bold: true };
+  totalRow.font = { name: 'Calibri', bold: true, color: { argb: INK } };
+  totalRow.eachCell(c => { c.border = { top: { style: 'thin', color: { argb: PURPLE } } }; });
   ws5.columns.forEach((col, i) => { col.width = [32, 18][i] || 14; });
+  finishDataSheet(ws5, 3, 2, 4, 3 + computed.activitySummary.length, 'FF8B5CF6');
 
   // Hoja 6: por categoría (referencia rápida)
   const ws6 = wb.addWorksheet('Totales por Categoría');
   const h6 = ['CATEGORIA', 'CANTIDAD', 'IMPACTOS ÚNICOS'];
   ws6.addRow(h6);
   styleHeader(ws6, 1, h6.length);
+  let catRows = 0;
   for (const cat of CANONICAL_CATEGORIES) {
     const d = computed.byCategory[cat];
     ws6.addRow([cat, d.cantidad, d.impactosUnicos]);
+    catRows++;
   }
-  ws6.columns.forEach((col, i) => { col.width = [22, 12, 16][i] || 14; });
+  ws6.columns.forEach((col, i) => { col.width = [24, 12, 16][i] || 14; });
+  finishDataSheet(ws6, 1, h6.length, 2, 1 + catRows, 'FFFF7A59');
 
   // Hoja 7: calendario sugerido para el siguiente mes
   const ws7 = wb.addWorksheet('Calendario Sugerido');
@@ -1606,7 +1644,8 @@ async function generateExcelWorkbook(computed, mesLabel, suggestedCalendar, next
   for (const it of suggestedCalendar) {
     ws7.addRow([it.fecha, it.dia, it.actividad, it.categoria, it.duracion]);
   }
-  ws7.columns.forEach((col, i) => { col.width = [12, 12, 26, 20, 10][i] || 14; });
+  ws7.columns.forEach((col, i) => { col.width = [12, 12, 30, 20, 10][i] || 14; });
+  finishDataSheet(ws7, 3, h7.length, 4, 3 + suggestedCalendar.length, 'FFD6467E');
 
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
