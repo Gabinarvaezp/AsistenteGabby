@@ -249,6 +249,7 @@
         </select>
       </div>
       <div class="field"><label>Año</label><input type="number" id="anioInput" style="width:90px;"></div>
+      <div class="field"><label>HC general del mes</label><input type="number" id="hcInput" min="0" placeholder="Ej: 1400" style="width:120px;"></div>
     </div>
   </div>
 
@@ -530,6 +531,37 @@ function fillImpactsTableReal(xml, items, totals) {
   });
 }
 
+/* ---- Slide "Indicador del Mes" (HC general, meta 50%, impactos únicos, indicador) ---- */
+function fillIndicadorSlideReal(xml, mesLabel, impactos, hc) {
+  xml = xml.replace('<a:t>Impactos</a:t>', '<a:t>Indicador</a:t>').replace('<a:t>por</a:t>', '<a:t>del</a:t>').replace('<a:t>Experiencia</a:t>', '<a:t>Mes</a:t>');
+  const meta = hc ? Math.round(hc * 0.5) : null;
+  const ind = hc ? Math.round((impactos / hc) * 100) + '%' : '-';
+  const fmt = n => (n == null ? '-' : String(n));
+  return replaceTable(xml, (prefix, rows) => {
+    prefix = prefix.replace(/<a:tblGrid>[\s\S]*?<\/a:tblGrid>/, '<a:tblGrid><a:gridCol w="2500000"/><a:gridCol w="1564000"/></a:tblGrid>');
+    const headerCells = extractPptxCells(rows[0]);
+    const hdrCell = (txt, tcprSrc) => `<a:tc><a:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"><a:lnSpc><a:spcPct val="100000"/></a:lnSpc></a:pPr><a:r><a:rPr dirty="0" sz="1200" b="1"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:latin typeface="Calibri"/><a:cs typeface="Calibri"/></a:rPr><a:t>${pptxEsc(txt)}</a:t></a:r></a:p></a:txBody>${pptxTcPr(tcprSrc)}</a:tc>`;
+    const headerRow = rows[0].match(/<a:tr[^>]*>/)[0].replace(/h="\d+"/, 'h="640000"') + hdrCell('INDICADOR', headerCells[0]) + hdrCell(mesLabel.toUpperCase(), headerCells[1]) + '</a:tr>';
+    const dataCells = extractPptxCells(rows[1]);
+    const nameTcPr = pptxTcPr(dataCells[0]).replace('marL="0"', 'marL="130000"');
+    const numTpl = dataCells[1];
+    const trOpen = '<a:tr h="640000">';
+    const nameCell = txt => `<a:tc><a:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr><a:lnSpc><a:spcPct val="100000"/></a:lnSpc></a:pPr><a:r><a:rPr dirty="0" sz="1300"><a:latin typeface="Calibri Light"/><a:cs typeface="Calibri Light"/></a:rPr><a:t>${pptxEsc(txt)}</a:t></a:r></a:p></a:txBody>${nameTcPr}</a:tc>`;
+    const numCell = v => numTpl.replace(/<a:t>0<\/a:t>/, `<a:t>${pptxEsc(String(v))}</a:t>`).replace(/sz="\d+"(?=[^>]*>[^<]*<a:t>)/, 'sz="1300"').replace('<a:bodyPr/>', '<a:bodyPr anchor="ctr"/>');
+    let body = prefix + headerRow;
+    body += trOpen + nameCell('HC GENERAL') + numCell(fmt(hc || null)) + '</a:tr>';
+    body += trOpen + nameCell('META 50%') + numCell(fmt(meta)) + '</a:tr>';
+    body += trOpen + nameCell('IMPACTOS ÚNICOS') + numCell(impactos) + '</a:tr>';
+    const totalCells = extractPptxCells(rows[rows.length - 1]);
+    const totName = totalCells[0].replace(/<a:t>[^<]*<\/a:t>/, '<a:t>INDICADOR</a:t>').replace(/<a:pPr algn="ctr"/, '<a:pPr algn="l"').replace(/marL="0"/, 'marL="130000"');
+    body += trOpen + totName + totalCells[1].replace(/<a:t>0<\/a:t>/, `<a:t>${ind}</a:t>`) + '</a:tr>';
+    body = body.replace(/(<a:rPr[^>]*?)sz="(?:900|1000|1100|1200)"/g, '$1sz="1600"').replace(/sz="1300"/g, 'sz="1800"').replace(/(<a:rPr dirty="0" sz=")1200(" spc="-50")/g, '$11800$2');
+    body = body.replace(/sz="(?:1200|1600)"( spc="-50")/g, 'sz="1800"$1').replace(/<a:endParaRPr sz="\d+"/g, '<a:endParaRPr sz="1800"');
+    body = body.replace(/<a:tcPr (?![^>]*anchor=)/g, '<a:tcPr anchor="ctr" ');
+    return body;
+  });
+}
+
 /* ---- Portada: mes y campaña ---- */
 function fillPortadaReal(xml, mesNombre, campanas) {
   if (mesNombre.length >= 8) {
@@ -743,6 +775,12 @@ async function generatePptxFromRealTemplate(computed, mesLabel, suggestedCalenda
   s2 = s2.replace('<a:t>MES</a:t>', `<a:t>${pptxEsc(mesNombreSolo.toUpperCase())}</a:t>`);
   s2 = fillCalendarTableReal(s2, weeksActual);
   zip.file('ppt/slides/slide2.xml', s2);
+
+  // Slide nueva "Indicador del Mes": se clona la de Impactos (antes de llenarla) y se cambia la tabla.
+  const indNum = await cloneSlideAfter(zip, 3);
+  let sInd = await zip.file(`ppt/slides/slide${indNum}.xml`).async('string');
+  sInd = fillIndicadorSlideReal(sInd, mesLabel, computed.distinctAllCount, typeof getHcGeneral === 'function' ? getHcGeneral() : 0);
+  zip.file(`ppt/slides/slide${indNum}.xml`, sInd);
 
   let s3 = await zip.file('ppt/slides/slide3.xml').async('string');
   s3 = fillImpactsTableReal(s3, computed.activitySummary, { cantidad: computed.uniqueRows.length, unicos: computed.distinctAllCount });
@@ -1353,6 +1391,11 @@ function unificarActividades(rows) {
   }
   return rows.map(r => ({ ...r, actividad: canon.get(actividadKey(r.actividad)) }));
 }
+function getHcGeneral() {
+  const el = document.getElementById('hcInput');
+  const n = el ? parseInt(el.value, 10) : NaN;
+  return isFinite(n) && n > 0 ? n : 0;
+}
 function computeAll(rows) {
   rows = unificarActividades(rows);
   const seen = new Map();
@@ -1839,7 +1882,8 @@ async function generateExcelWorkbook(computed, mesLabel, suggestedCalendar, next
   ws4.addRow([]); ws4.addRow([]);
   ws4.addRow(h4);
   styleHeader(ws4, 4, h4.length);
-  const dataRow = ws4.addRow([mesLabel, null, { formula: 'ROUND(B5*0.5,0)' }, computed.distinctAllCount, { formula: 'IF(B5=0,"",D5/B5)' }]);
+  const hcVal = getHcGeneral();
+  const dataRow = ws4.addRow([mesLabel, hcVal || null, { formula: 'ROUND(B5*0.5,0)' }, computed.distinctAllCount, { formula: 'IF(B5=0,"",D5/B5)' }]);
   dataRow.getCell(1).font = { name: 'Calibri', color: { argb: 'FF0000FF' } };
   dataRow.getCell(2).font = { name: 'Calibri', color: { argb: 'FF0000FF' } };
   dataRow.getCell(5).numFmt = '0%';
