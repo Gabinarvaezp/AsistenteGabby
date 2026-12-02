@@ -1043,13 +1043,41 @@ function toast(msg, isError) {
   toast._t = setTimeout(() => t.classList.remove('show'), 3200);
 }
 
+const MESES_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+// Excel/Windows exportan la fecha como texto de formas muy distintas según el
+// formato visual que tenga esa celda — no solo "11/11/2026". Esta función
+// reconoce los formatos que de verdad han aparecido en los datos de Gabby:
+//  - "11/11/2026" o "1/1/2026"                (día/mes/año, el más común)
+//  - "2026-11-11"                              (ISO)
+//  - "miércoles, noviembre 11, 2026"            (formato largo, mes antes del día)
+//  - "11 de noviembre de 2026"                  (formato largo en español)
+// Devuelve {day, month0, year} (month0 = mes 0-indexado) o null si no reconoce el texto.
+function parseFechaFlexible(fechaStr) {
+  const s = String(fechaStr || '').trim();
+  if (!s) return null;
+  let m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return { day: parseInt(m[1], 10), month0: parseInt(m[2], 10) - 1, year: parseInt(m[3], 10) };
+  m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return { day: parseInt(m[3], 10), month0: parseInt(m[2], 10) - 1, year: parseInt(m[1], 10) };
+  const mesesPattern = MESES_ES.join('|');
+  m = s.match(new RegExp('(' + mesesPattern + ')\\s+(\\d{1,2}),?\\s*(\\d{4})', 'i'));
+  if (m) {
+    const mo = MESES_ES.findIndex(mes => mes === m[1].toLowerCase());
+    if (mo >= 0) return { day: parseInt(m[2], 10), month0: mo, year: parseInt(m[3], 10) };
+  }
+  m = s.match(new RegExp('(\\d{1,2})\\s+de\\s+(' + mesesPattern + ')\\s+de\\s+(\\d{4})', 'i'));
+  if (m) {
+    const mo = MESES_ES.findIndex(mes => mes === m[2].toLowerCase());
+    if (mo >= 0) return { day: parseInt(m[1], 10), month0: mo, year: parseInt(m[3], 10) };
+  }
+  return null;
+}
+
 function parseFechaSortValue(fechaStr) {
-  // El formato de las fechas en toda la app es DÍA/MES/AÑO (el que usan los
-  // Excel en Colombia), no mes/día/año.
-  const m = String(fechaStr || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (!m) return 0;
-  const day = parseInt(m[1], 10), mo = parseInt(m[2], 10), yr = parseInt(m[3], 10);
-  return yr * 10000 + mo * 100 + day;
+  const f = parseFechaFlexible(fechaStr);
+  if (!f) return 0;
+  return f.year * 10000 + (f.month0 + 1) * 100 + f.day;
 }
 function compareFechaHora(a, b) {
   const fa = parseFechaSortValue(a.fecha), fb = parseFechaSortValue(b.fecha);
@@ -1408,14 +1436,23 @@ function addCampaignBreakdownParagraph(xml, breakdown) {
 
 /* ============ Recursos, duración y color de encabezado ============ */
 function parseTimeToMinutes(t) {
-  const m = String(t || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
-  if (!m) return null;
-  let h = parseInt(m[1], 10);
-  const min = parseInt(m[2], 10);
-  const ap = m[3].toUpperCase();
-  if (ap === 'PM' && h !== 12) h += 12;
-  if (ap === 'AM' && h === 12) h = 0;
-  return h * 60 + min;
+  const s = String(t || '').trim();
+  if (!s) return null;
+  // Admite "8:00 AM", "8:00:00 a. m.", "8:00:00 a. m." (espacio angosto que
+  // usa Windows/Excel en español), con o sin segundos y con o sin puntos.
+  let m = s.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])[.\s  ]*m\.?/i);
+  if (m) {
+    let h = parseInt(m[1], 10);
+    const min = parseInt(m[2], 10);
+    const ap = m[3].toLowerCase();
+    if (ap === 'p' && h !== 12) h += 12;
+    if (ap === 'a' && h === 12) h = 0;
+    return h * 60 + min;
+  }
+  // Formato 24 horas simple: "08:00" o "08:00:00", sin indicador AM/PM.
+  m = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (m) return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+  return null;
 }
 function sessionDurationMinutes(horaInicio, horaFin) {
   const a = parseTimeToMinutes(horaInicio), b = parseTimeToMinutes(horaFin);
@@ -1814,9 +1851,9 @@ function buildMonthGrid(sessions, mesIdx, anio) {
   const view = buildCalendarView(sessions);
   const byDay = new Map();
   for (const item of view) {
-    const m = String(item.fecha).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-    if (!m) continue;
-    const day = parseInt(m[1], 10), mo = parseInt(m[2], 10) - 1, yr = parseInt(m[3], 10);
+    const f = parseFechaFlexible(item.fecha);
+    if (!f) continue;
+    const { day, month0: mo, year: yr } = f;
     if (mo !== mesIdx || yr !== anio) continue;
     if (!byDay.has(day)) byDay.set(day, []);
     byDay.get(day).push(item.actividad);
