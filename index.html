@@ -1516,47 +1516,94 @@ async function generateCategoryDocx(catName, sessionsForCat, cantidad, impactos,
 }
 
 /* ============ Libro de Excel ============ */
-async function generateExcelWorkbook(computed, mesLabel, suggestedCalendar, nextMesLabel) {
-  await ensureExcelJS();
+/* ============ Estilo "pro" compartido para los libros de Excel ============ */
+const XLSX_COLORS = {
+  INK: 'FF241B3A', PURPLE: 'FF6D28D9', PURPLE_SOFT: 'FFF0E9FA', WHITE: 'FFFFFFFF',
+  BAND: 'FFF7F4FC', LINE: 'FFD9CCF0', GREEN: 'FFA9D8B8', YELLOW: 'FFFCE38A', RED: 'FFF2A19A',
+};
+const XLSX_THIN = { style: 'thin', color: { argb: XLSX_COLORS.LINE } };
+
+function newProWorkbook() {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Asistente Gabby — E&E Teleperformance';
   wb.created = new Date();
-  const INK = 'FF241B3A', PURPLE = 'FF6D28D9', PURPLE_SOFT = 'FFF0E9FA', WHITE = 'FFFFFFFF',
-    BAND = 'FFF7F4FC', LINE = 'FFD9CCF0', GREEN = 'FFA9D8B8', YELLOW = 'FFFCE38A', RED = 'FFF2A19A';
-  const THIN = { style: 'thin', color: { argb: LINE } };
+  return wb;
+}
 
-  function styleHeader(ws, rowNum, ncols) {
-    const row = ws.getRow(rowNum);
-    row.height = 22;
+function xlsxStyleHeader(ws, rowNum, ncols) {
+  const row = ws.getRow(rowNum);
+  row.height = 22;
+  for (let c = 1; c <= ncols; c++) {
+    const cell = row.getCell(c);
+    cell.font = { name: 'Calibri', bold: true, size: 11, color: { argb: XLSX_COLORS.WHITE } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XLSX_COLORS.PURPLE } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.border = { top: XLSX_THIN, left: XLSX_THIN, right: XLSX_THIN, bottom: XLSX_THIN };
+  }
+}
+
+// Da un look "de tabla" pro: franjas alternas suaves, bordes finos, autofiltro
+// y encabezado fijo — sin usar ExcelJS addTable (que exige fijar todas las
+// filas de antemano) para poder seguir llenando los datos fila a fila.
+function xlsxFinishDataSheet(ws, headerRowNum, ncols, firstDataRow, lastDataRow, tabColor) {
+  for (let r = firstDataRow; r <= lastDataRow; r++) {
+    const row = ws.getRow(r);
+    const banded = (r - firstDataRow) % 2 === 1;
     for (let c = 1; c <= ncols; c++) {
       const cell = row.getCell(c);
-      cell.font = { name: 'Calibri', bold: true, size: 11, color: { argb: WHITE } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PURPLE } };
-      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-      cell.border = { top: THIN, left: THIN, right: THIN, bottom: THIN };
+      cell.font = { name: 'Calibri', size: 10.5, color: { argb: XLSX_COLORS.INK } };
+      cell.border = { top: XLSX_THIN, left: XLSX_THIN, right: XLSX_THIN, bottom: XLSX_THIN };
+      if (banded) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XLSX_COLORS.BAND } };
     }
   }
+  if (lastDataRow >= firstDataRow) {
+    ws.autoFilter = { from: { row: headerRowNum, column: 1 }, to: { row: headerRowNum, column: ncols } };
+  }
+  ws.views = [{ state: 'frozen', ySplit: headerRowNum }];
+  if (tabColor) ws.properties.tabColor = { argb: tabColor };
+}
 
-  // Da un look "de tabla" pro: franjas alternas suaves, bordes finos, autofiltro
-  // y encabezado fijo — sin usar ExcelJS addTable (que exige fijar todas las
-  // filas de antemano) para poder seguir llenando los datos fila a fila.
-  function finishDataSheet(ws, headerRowNum, ncols, firstDataRow, lastDataRow, tabColor) {
-    for (let r = firstDataRow; r <= lastDataRow; r++) {
-      const row = ws.getRow(r);
-      const banded = (r - firstDataRow) % 2 === 1;
-      for (let c = 1; c <= ncols; c++) {
-        const cell = row.getCell(c);
-        cell.font = { name: 'Calibri', size: 10.5, color: { argb: INK } };
-        cell.border = { top: THIN, left: THIN, right: THIN, bottom: THIN };
-        if (banded) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BAND } };
-      }
-    }
-    if (lastDataRow >= firstDataRow) {
-      ws.autoFilter = { from: { row: headerRowNum, column: 1 }, to: { row: headerRowNum, column: ncols } };
-    }
-    ws.views = [{ state: 'frozen', ySplit: headerRowNum }];
-    if (tabColor) ws.properties.tabColor = { argb: tabColor };
+// Libro liviano "Registro de Participación": solo las dos hojas de registro
+// (únicos de todas las categorías + Transversal con duplicados), sin las
+// hojas internas de indicadores/calendario — para mandar o archivar aparte,
+// igual al archivo de referencia que Gabby ya maneja.
+async function generateRegistroWorkbook(computed, mesLabel) {
+  await ensureExcelJS();
+  const wb = newProWorkbook();
+
+  const ws2 = wb.addWorksheet('Reg.Uni+Trans sin duplicados');
+  const h2 = ['FECHA', 'HORA INICIO', 'HORA FIN', 'NOMBRE ACTIVIDAD', 'CATEGORIA', 'MODALIDAD', 'BMS ID', 'CAMPAÑA'];
+  ws2.addRow(h2);
+  xlsxStyleHeader(ws2, 1, h2.length);
+  const uniq2 = [...computed.uniqueRows].sort(compareFechaHora);
+  for (const r of uniq2) {
+    ws2.addRow([r.fecha, r.horaInicio, r.horaFin, r.actividad, r.categoria, r.modalidad, r.bmsId, r.campana]);
   }
+  ws2.columns.forEach((col, i) => { col.width = [11, 12, 12, 30, 20, 12, 10, 14][i] || 12; });
+  xlsxFinishDataSheet(ws2, 1, h2.length, 2, 1 + uniq2.length, 'FF6D28D9');
+
+  const ws3 = wb.addWorksheet('Transversal');
+  const h3 = ['FECHA', 'HORA INICIO', 'HORA FIN', 'NOMBRE ACTIVIDAD', 'OTRA', 'CATEGORIA', 'MODALIDAD', 'BMS ID', 'CAMPAÑA'];
+  ws3.addRow(h3);
+  xlsxStyleHeader(ws3, 1, h3.length);
+  const trans3 = [...computed.transversalAll].sort(compareFechaHora);
+  for (const r of trans3) {
+    ws3.addRow([r.fecha, r.horaInicio, r.horaFin, r.actividad, '', r.categoria, r.modalidad, r.bmsId, r.campana]);
+  }
+  ws3.columns.forEach((col, i) => { col.width = [11, 12, 12, 30, 10, 20, 12, 10, 14][i] || 12; });
+  xlsxFinishDataSheet(ws3, 1, h3.length, 2, 1 + trans3.length, 'FFD6467E');
+
+  const buf = await wb.xlsx.writeBuffer();
+  return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+async function generateExcelWorkbook(computed, mesLabel, suggestedCalendar, nextMesLabel) {
+  await ensureExcelJS();
+  const wb = newProWorkbook();
+  const { INK, PURPLE, WHITE, BAND, LINE, GREEN, YELLOW, RED } = XLSX_COLORS;
+  const THIN = XLSX_THIN;
+  const styleHeader = xlsxStyleHeader;
+  const finishDataSheet = xlsxFinishDataSheet;
 
   const rawHeaders = ['FECHA', 'HORA INICIO', 'HORA FIN', 'NOMBRE ACTIVIDAD', 'CATEGORIA', 'MODALIDAD', 'BMS ID', 'CAMPAÑA', 'ESTADO'];
 
@@ -2456,6 +2503,11 @@ function buildDownloadList(computed) {
       name: `Bitacora_${mesSolo}${campSuffix}.xlsx`,
       desc: `Excel · datos brutos, únicos, todos los transversales, indicadores y calendario sugerido de ${nextLabel}`,
       make: () => generateExcelWorkbook(computed, mesLabel, lastSuggestedCalendar, nextLabel),
+    },
+    {
+      name: `Registro_de_Participacion_${mesSolo}${campSuffix}.xlsx`,
+      desc: `Excel liviano · solo las 2 hojas de registro (únicos de todas las categorías + Transversal con duplicados), para enviar o archivar aparte de tu Bitácora`,
+      make: () => generateRegistroWorkbook(computed, mesLabel),
     },
     {
       name: `PPT_${mesSolo}${campSuffix}.pptx`,
